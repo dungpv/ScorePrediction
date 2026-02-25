@@ -1,0 +1,12 @@
+{
+  "Version": 1,
+  "Hash": "PHbh4FfuTyxJfcd+FDB0qROhzZQlvHx+if4Mgyoz/g8=",
+  "Source": "ScorePrediction.API",
+  "BasePath": "_content/ScorePrediction.API",
+  "Mode": "Default",
+  "ManifestType": "Build",
+  "ReferencedProjectsConfiguration": [],
+  "DiscoveryPatterns": [],
+  "Assets": [],
+  "Endpoints": []
+}

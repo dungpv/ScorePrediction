@@ -1,0 +1,7 @@
+bin/
+obj/
+mlmodel/
+.vs/
+*.user
+*.suo
+.git/

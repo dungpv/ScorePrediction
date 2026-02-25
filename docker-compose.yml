@@ -1,0 +1,103 @@
+version: '3.9'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Score Prediction Stack
+#
+#  Service       | Internal port | Host port
+#  --------------|---------------|----------
+#  sqlserver     |  1433         |  1433
+#  backend       |  8080         |  5050
+#  frontend      |  80           |  3030
+#
+# Usage:
+#   docker compose up --build        # first run (builds images)
+#   docker compose up -d             # subsequent runs (detached)
+#   docker compose down -v           # stop and remove volumes
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── SQL Server 2022 ─────────────────────────────────────────────────────────
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: scorepred-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "YourStrong@Passw0rd"
+      MSSQL_PID: "Express"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    networks:
+      - scorepred-net
+    healthcheck:
+      # Wait until sqlcmd can execute a trivial query.
+      # -No  = disable TLS encryption (loopback connection inside container)
+      # -b   = exit with non-zero code on SQL error
+      test:
+        - CMD-SHELL
+        - |
+          /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa \
+            -P 'YourStrong@Passw0rd' -Q 'SELECT 1' -No -b \
+            2>/dev/null || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s   # give SQL Server ~30 s to start before first check
+
+  # ── .NET 8 Web API (Backend) ─────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: scorepred-backend
+    restart: unless-stopped
+    ports:
+      - "5050:8080"       # host:5050 → container:8080
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Override connection string for Docker network (host = service name "sqlserver")
+      ConnectionStrings__DefaultConnection: >-
+        Server=sqlserver,1433;Database=ScorePredictionDB;
+        User Id=sa;Password=YourStrong@Passw0rd;
+        TrustServerCertificate=True;
+      CsvFilePath: /app/data/DuLieu_DuBaoDiem.csv
+      ModelPath:   /app/mlmodel/score_model.zip
+    volumes:
+      # Mount the CSV as read-only; the backend reads it on /api/data/import
+      - ./DuLieu_DuBaoDiem.csv:/app/data/DuLieu_DuBaoDiem.csv:ro
+      # Named volume so the trained model survives container restarts
+      - mlmodel_data:/app/mlmodel
+    depends_on:
+      sqlserver:
+        condition: service_healthy   # wait until SQL Server passes its healthcheck
+    networks:
+      - scorepred-net
+
+  # ── React Frontend (Nginx) ───────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # The browser (on the host) reaches the backend via the host-mapped port.
+        VITE_API_URL: http://localhost:5050
+    container_name: scorepred-frontend
+    restart: unless-stopped
+    ports:
+      - "3030:80"         # host:3030 → container:80
+    depends_on:
+      - backend
+    networks:
+      - scorepred-net
+
+# ─────────────────────────────────────────────────────────────────────────────
+volumes:
+  sqlserver_data:   # SQL Server data files
+  mlmodel_data:     # trained ML.NET model (score_model.zip)
+
+networks:
+  scorepred-net:
+    driver: bridge
